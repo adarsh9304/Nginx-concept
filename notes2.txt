@@ -1,0 +1,245 @@
+- when we deploy our web app on platform like Gitlab pages, google cloud run, vercel, render, heroku, railway or docker container on a manged platform then nginx is used but not by us, these platform are using nginx internally
+
+- Whenever a website works on the internet, these things ALWAYS exist:
+
+    DNS
+    TCP connection
+    TLS termination
+    HTTP routing
+    Load balancing
+    Reverse proxy
+    If YOU didn’t configure them → SOMEONE ELSE DID.
+
+
+- let's take both example one is using gitlab pages and second is using google cloud run for deoployment
+
+
+
+- Gitlab pages:
+    User
+    ↓
+    gitlab.io domain
+    ↓
+    GitLab CDN / Load Balancer
+    ↓
+    GitLab Reverse Proxy (Nginx or similar)
+    ↓
+    Your static files
+
+- we pushed the code on gitlab, gitlab ci build our site npm run build so from that output: /public
+- now gitlab pages did this
+    - took our static files
+    - put them on their servers
+    - expose them through : https://yourname.gitlab.io/project
+
+- but request path is this: 
+    - when someone opens : https://yourname.gitlab.io
+    - this happens: 
+                    User
+                    ↓
+                    Global DNS gitlab.io -> 35.x.x.x (gitlab infra) 
+                                browser opens tcp connection to 35.x.x.x:443
+                                gitlab's reverse proxy fleet is listening on this IP
+                                but our static files has HTTPS but we never created certificates
+                                so gitlab proxy server handled SSL certificate, TLS handshake, HTTP encryption
+
+                                when request make by browser it sends host: adarsh.gitlab.io
+                                gitlab proxy uses it to decide which user project is this request for, exactly same logic as server_name adarsh.gitlab.io
+
+                                gitlab pages servers host millions of users and thousand of domains
+                                so internally they have logic like 
+
+                                if host == adarsh.gitlab.io
+                                serve files from /pages/adarsh/
+
+                                this is literally virtual hosting
+
+                    ↓
+                    GitLab CDN
+                    ↓
+                    Load Balancer
+                    ↓
+                    Nginx/Proxy fleet
+                    ↓
+                    File storage
+                    ↓
+                    Your static site
+
+
+
+
+- now let's deep dive into gcp cloud run deoployment
+  cloud run is a managed container platform behind google's global reverse proxy
+        you deployed : Docker container → listening on port 8080
+            User
+            ↓
+            Google Frontend (GFE)
+            ↓
+            Google Global Load Balancer
+            ↓
+            Google Reverse Proxy Layer
+            ↓
+            Cloud Run service
+            ↓
+            Your container (8080)
+
+- when we created cloud run google automatically create dns record for us 
+- google frontend is google's global proxy system, all google services are behind this
+    Browser
+    ↓
+    DNS → Google edge IP
+    ↓
+    Google Global Load Balancer
+    ↓
+    Google Front End (GFE)
+    ↓
+    TLS Termination
+    ↓
+    Routing Layer
+    ↓
+    Cloud Run Service
+    ↓
+    Your Container (port 8080)
+
+    when traffic increases google does spin more container and in less traffic google does kill containers, this is a internal load balancing
+
+- our app never talks to internet directly, it only receives request from google's internal proxy network
+    To our app client IP is often google proxy IP
+    real user IP comes via header like X-Forwarded-For which is same as nginx reverse proxy behaviour
+
+
+
+
+
+
+
+NGINX, HTTP and HTTPS - Clear Summary Notes
+
+1) Core Concept
+----------------
+- HTTP and HTTPS are NOT the same thing.
+- HTTPS is NOT "HTTP converted into HTTPS".
+- HTTPS = HTTP + TLS encryption.
+
+HTTP = plain text communication.
+HTTPS = encrypted secure communication.
+
+2) Ports Used
+-------------
+HTTP  -> Port 80
+HTTPS -> Port 443
+
+These are completely different connection paths.
+
+3) What HTTP Means
+------------------
+In HTTP:
+Browser -> Nginx -> Application
+Data travels as plain readable text.
+Anyone in the middle can see passwords, tokens, cookies, etc.
+
+4) What HTTPS Means
+-------------------
+In HTTPS:
+Browser -> TLS Handshake -> Encrypted Channel -> Nginx
+
+Encryption starts from the very first packet.
+No data is visible in plain text.
+
+5) Important Truth
+------------------
+Nginx does NOT convert HTTP to HTTPS.
+It only:
+- Redirects HTTP requests to HTTPS.
+- Handles TLS encryption and decryption.
+- Acts as the secure entry point.
+
+6) Real Flow When User Types HTTP
+---------------------------------
+User opens: http://example.com
+
+Flow:
+User -> Browser -> Port 80 -> Nginx
+Nginx sends:
+301 Redirect -> "Use HTTPS instead"
+Browser reconnects using HTTPS.
+
+This is called REDIRECT, not conversion.
+
+7) Real Flow When User Types HTTPS
+----------------------------------
+User opens: https://example.com
+
+Flow:
+Browser connects to port 443
+TLS Handshake begins
+Nginx sends certificate
+Browser verifies certificate
+Encrypted tunnel is created
+Then normal HTTP communication happens inside that tunnel.
+
+8) TLS Termination
+------------------
+Nginx usually performs TLS termination.
+
+Meaning:
+User HTTPS (encrypted)
+    -> Nginx decrypts it
+    -> Internal traffic becomes plain HTTP
+    -> Sent to backend application
+
+Applications normally do NOT handle HTTPS directly.
+
+9) Role of Certificates
+-----------------------
+For HTTPS to work you need:
+- A domain name
+- An SSL/TLS certificate
+- Proper Nginx configuration
+
+Certificates prove:
+"This server really owns this domain"
+
+10) What Nginx Actually Does with HTTPS
+--------------------------------------
+Nginx has two main responsibilities:
+
+A) TLS Termination
+   - Receives encrypted HTTPS traffic
+   - Decrypts it
+   - Forwards plain HTTP internally
+
+B) HTTP to HTTPS Redirect
+   - Forces users to use secure connections
+
+11) Typical Architecture
+------------------------
+User
+  ↓
+HTTPS (encrypted)
+  ↓
+Nginx (handles TLS)
+  ↓
+HTTP (internal)
+  ↓
+Backend application
+
+12) Key Takeaways
+-----------------
+- HTTPS and HTTP are different protocols.
+- Nginx does NOT transform HTTP into HTTPS.
+- Nginx only redirects HTTP to HTTPS.
+- HTTPS begins before any HTTP request is sent.
+- Certificates and TLS make HTTPS possible.
+- Backend apps usually remain HTTP-only.
+
+This is the standard architecture used in real-world production systems.
+
+
+
+ 
+- normally we have to write this http:IP(ordomain):3000/products for communication with server but exposing the port is not a good practice, we only expose the common port like 80,443,22 etc and for that implementation we can use nginx as a reverse proxy, so all request of https will come at 443 port and after that based on mapping nginx forward the req to the server
+- generally tls ends at nginx level (at middle) so we call it as tls termination and connection between nginx to our app may be of http type
+
+EXPLORE MORE : MTLS 
+
